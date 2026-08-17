@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="th" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Shape Adventure AR - Vocabulary Matching</title>
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        pastelBlue: '#e0f2fe',
+                        pastelPink: '#fce7f3',
+                        pastelYellow: '#fef08a',
+                        pastelGreen: '#dcfce7',
+                        pastelPurple: '#f3e8ff',
+                        pastelOrange: '#ffedd5',
+                    },
+                    fontFamily: {
+                        fredoka: ['Fredoka', 'Kanit', 'sans-serif'],
+                        kanit: ['Kanit', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&family=Kanit:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <!-- MediaPipe Hand Tracking CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        * {
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        body {
+            font-family: 'Kanit', 'Fredoka', sans-serif;
+            overflow: hidden;
+        }
+
+        .font-fredoka {
+            font-family: 'Fredoka', 'Kanit', cursive;
+        }
+
+        /* Video element mirroring */
+        .mirror {
+            transform: scaleX(-1);
+        }
+
+        /* Glassmorphism UI elements */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 2px solid rgba(255, 255, 255, 0.6);
+        }
+
+        .dark .glass-panel {
+            background: rgba(15, 23, 42, 0.85);
+            border: 2px solid rgba(255, 255, 255, 0.1);
+        }
+
+        /* Cute blocky 3D buttons */
+        .btn-cute {
+            transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 6px 0 rgba(0, 0, 0, 0.15);
+        }
+
+        .btn-cute:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 rgba(0, 0, 0, 0.15);
+        }
+
+        /* Pulse and bounce animation */
+        @keyframes floatSlow {
+            0%, 100% { transform: translateY(0px) rotate(0deg); }
+            50% { transform: translateY(-10px) rotate(2deg); }
+        }
+
+        .animate-float {
+            animation: floatSlow 3s ease-in-out infinite;
+        }
+
+        @keyframes giftWobble {
+            0% { transform: scale(1) rotate(0deg); }
+            20% { transform: scale(1.08) rotate(-4deg); }
+            40% { transform: scale(1.08) rotate(4deg); }
+            60% { transform: scale(1.08) rotate(-4deg); }
+            80% { transform: scale(1.08) rotate(4deg); }
+            100% { transform: scale(1) rotate(0deg); }
+        }
+
+        .animate-wobble {
+            animation: giftWobble 0.6s ease-in-out;
+        }
+    </style>
+</head>
+<body class="bg-pastelBlue dark:bg-slate-900 text-slate-800 dark:text-slate-100 h-full w-full select-none transition-colors duration-300">
+
+    <div id="app-container" class="relative w-full h-full overflow-hidden flex flex-col justify-between">
+        
+        <!-- Webcam Feed (Background layer for AR) -->
+        <video id="webcam" class="absolute inset-0 w-full h-full object-cover mirror z-0" autoplay playsinline muted></video>
+
+        <!-- Main Game Canvas (Draws cute shapes, particle confetti, hand cursor) -->
+        <canvas id="game-canvas" class="absolute inset-0 w-full h-full z-10 pointer-events-auto"></canvas>
+
+        <!-- Top HUD Header Overlay -->
+        <header class="relative z-20 w-full p-3 md:p-5 flex justify-between items-center pointer-events-none">
+            
+            <!-- Left Info: Score & Streak -->
+            <div class="flex items-center gap-2 md:gap-4 pointer-events-auto">
+                <div class="glass-panel px-4 py-2 rounded-2xl shadow-lg flex items-center gap-2">
+                    <i class="fa-solid fa-star text-amber-400 text-xl md:text-2xl animate-bounce"></i>
+                    <div>
+                        <div class="text-xs text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wider">คะแนน</div>
+                        <div id="score-display" class="text-xl md:text-2xl font-fredoka font-bold text-amber-500">0</div>
+                    </div>
+                </div>
+
+                <div class="glass-panel px-3 py-2 rounded-2xl shadow-lg hidden sm:flex items-center gap-2">
+                    <i class="fa-solid fa-bolt text-orange-500 text-lg"></i>
+                    <span id="streak-display" class="font-fredoka font-bold text-orange-500 text-lg">0x Combo</span>
+                </div>
+            </div>
+
+            <!-- Center Info: Timer & Title -->
+            <div class="glass-panel px-5 py-2 rounded-2xl shadow-lg pointer-events-auto flex items-center gap-3">
+                <i class="fa-solid fa-stopwatch text-sky-500 text-2xl animate-pulse"></i>
+                <div class="text-center">
+                    <div class="text-xs text-slate-500 dark:text-slate-400 font-semibold uppercase">เวลาเหลือ</div>
+                    <div id="timer-display" class="text-2xl md:text-3xl font-fredoka font-bold text-sky-600 dark:text-sky-400">60s</div>
+                </div>
+            </div>
+
+            <!-- Right Info: Lives & Control Toggles -->
+            <div class="flex items-center gap-2 md:gap-3 pointer-events-auto">
+                <div class="glass-panel px-4 py-2 rounded-2xl shadow-lg flex items-center gap-1.5">
+                    <span class="text-xs text-slate-500 dark:text-slate-400 font-semibold mr-1 hidden md:inline">หัวใจ:</span>
+                    <div id="lives-container" class="flex gap-1 text-red-500 text-xl md:text-2xl">
+                        <i class="fa-solid fa-heart"></i>
+                        <i class="fa-solid fa-heart"></i>
+                        <i class="fa-solid fa-heart"></i>
+                    </div>
+                </div>
+
+                <!-- Control Buttons (Theme, Audio, Camera Toggle) -->
+                <button id="btn-sound" class="btn-cute glass-panel w-10 h-10 md:w-12 md:h-12 rounded-2xl flex items-center justify-center text-sky-600 dark:text-sky-300 text-lg">
+                    <i class="fa-solid fa-volume-high"></i>
+                </button>
+                <button id="btn-dark" class="btn-cute glass-panel w-10 h-10 md:w-12 md:h-12 rounded-2xl flex items-center justify-center text-purple-600 dark:text-purple-300 text-lg">
+                    <i class="fa-solid fa-moon"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- Center Floating Instruction Box -->
+        <div class="relative z-20 pointer-events-none w-full flex flex-col items-center px-4">
+            <div id="prompt-banner" class="glass-panel px-6 py-2 md:py-3 rounded-full shadow-md text-center max-w-md transition-all duration-300 transform">
+                <h2 class="text-lg md:text-2xl font-fredoka font-bold text-slate-800 dark:text-slate-100 flex items-center justify-center gap-2">
+                    <span>What shape is it?</span>
+                </h2>
+            </div>
+        </div>
+
+        <!-- Bottom Options Cards Container (HTML Overlay for Touch & MediaPipe Target Collision) -->
+        <footer class="relative z-20 w-full p-4 md:p-6 pb-6 pointer-events-none flex justify-center">
+            <div id="options-grid" class="w-full max-w-4xl grid grid-cols-3 gap-3 md:gap-6 pointer-events-auto">
+                <!-- 3 Option Cards will be dynamically updated by JS -->
+            </div>
+        </footer>
+
+        <!-- Start Game Overlay Screen -->
+        <div id="start-overlay" class="absolute inset-0 z-50 glass-panel flex flex-col items-center justify-center p-6 text-center backdrop-blur-md">
+            <div class="max-w-xl w-full bg-white/90 dark:bg-slate-800/90 p-6 md:p-8 rounded-3xl shadow-2xl border-4 border-pastelPink dark:border-slate-700 flex flex-col items-center gap-5 transform transition-all">
+                
+                <div class="w-20 h-20 bg-pastelYellow rounded-full flex items-center justify-center text-amber-500 text-4xl shadow-inner animate-bounce">
+                    <i class="fa-solid fa-shapes"></i>
+                </div>
+
+                <h1 class="text-3xl md:text-5xl font-fredoka font-bold text-slate-800 dark:text-white tracking-wide">
+                    Shape Adventure AR
+                </h1>
+                <p class="text-base md:text-lg text-slate-600 dark:text-slate-300 font-kanit">
+                    เรียนรู้คำศัพท์รูปทรงภาษาอังกฤษสำหรับนักเรียน ป.4
+                </p>
+
+                <!-- Instructions Card -->
+                <div class="w-full bg-pastelBlue/50 dark:bg-slate-700/50 p-4 rounded-2xl text-left text-xs md:text-sm text-slate-700 dark:text-slate-200 space-y-2 border border-sky-200 dark:border-slate-600">
+                    <div class="font-bold text-sky-700 dark:text-sky-300 flex items-center gap-2 text-sm md:text-base">
+                        <i class="fa-solid fa-hand-pointer"></i> วิธีการเล่น (How to play):
+                    </div>
+                    <ul class="list-disc list-inside space-y-1 pl-1">
+                        <li>เปิดกล้องแล้วยกมือขึ้นมา (หรือใช้เมาส์/สัมผัสหน้าจอ)</li>
+                        <li>สังเกตรูปทรงน่ารักที่เด้งออกมาจากกล่องของขวัญ</li>
+                        <li>ชี้มือทับ <span class="font-bold text-emerald-600 dark:text-emerald-400">"กล่องคำศัพท์"</span> ที่ถูกต้องค้างไว้ 1.2 วินาที</li>
+                        <li>ตอบผิดได้ไม่เกิน 2 ครั้ง (ผิดครบ 3 ครั้ง หรือหมดเวลา 60 วินาที = จบเกม)</li>
+                    </ul>
+                </div>
+
+                <!-- Input Mode & Camera Status -->
+                <div id="camera-status" class="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                    <i class="fa-solid fa-circle-notch fa-spin text-sky-500"></i>
+                    <span>กำลังเชื่อมต่อกล้องสำหรับ Hand Tracking...</span>
+                </div>
+
+                <div class="flex flex-col sm:flex-row gap-3 w-full">
+                    <button id="btn-start-game" class="btn-cute flex-1 bg-emerald-500 hover:bg-emerald-600 text-white font-fredoka font-bold text-xl py-3.5 px-6 rounded-2xl shadow-lg flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-play"></i> เริ่มเล่นเกม (START)
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Game Over / Victory Overlay Screen -->
+        <div id="end-overlay" class="absolute inset-0 z-50 glass-panel hidden flex-col items-center justify-center p-6 text-center backdrop-blur-md">
+            <div class="max-w-md w-full bg-white/95 dark:bg-slate-800/95 p-6 md:p-8 rounded-3xl shadow-2xl border-4 border-pastelBlue dark:border-slate-700 flex flex-col items-center gap-4">
+                
+                <div id="end-icon-box" class="w-20 h-20 rounded-full flex items-center justify-center text-4xl shadow-inner">
+                    <!-- Dynamic Icon -->
+                </div>
+
+                <h2 id="end-title" class="text-3xl md:text-4xl font-fredoka font-bold"></h2>
+                <p id="end-subtitle" class="text-sm md:text-base text-slate-600 dark:text-slate-300 font-kanit"></p>
+
+                <!-- Score Board Summary -->
+                <div class="w-full bg-slate-100 dark:bg-slate-700/60 p-4 rounded-2xl grid grid-cols-2 gap-3 text-center">
+                    <div class="p-2 bg-white dark:bg-slate-800 rounded-xl shadow-sm">
+                        <div class="text-xs text-slate-400">คะแนนสุทธิ</div>
+                        <div id="end-score" class="text-2xl font-fredoka font-bold text-amber-500">0</div>
+                    </div>
+                    <div class="p-2 bg-white dark:bg-slate-800 rounded-xl shadow-sm">
+                        <div class="text-xs text-slate-400">ตอบถูกต้อง</div>
+                        <div id="end-correct-count" class="text-2xl font-fredoka font-bold text-emerald-500">0 ข้อ</div>
+                    </div>
+                </div>
+
+                <!-- Grade Evaluator Badge -->
+                <div id="end-badge" class="px-4 py-2 rounded-full font-bold text-sm bg-pastelYellow text-amber-800 border border-amber-300">
+                    🏆 ระดับ: Shape Master!
+                </div>
+
+                <button id="btn-restart-game" class="btn-cute w-full bg-sky-500 hover:bg-sky-600 text-white font-fredoka font-bold text-xl py-3.5 px-6 rounded-2xl shadow-lg flex items-center justify-center gap-2 mt-2">
+                    <i class="fa-solid fa-rotate-right"></i> เล่นอีกครั้ง (PLAY AGAIN)
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        /* --- 1. Sound FX Engine (Synthesized Web Audio API - Zero external MP3s) --- */
+        class WebAudioSFX {
+            constructor() {
+                this.ctx = null;
+                this.isMuted = false;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContext) {
+                        this.ctx = new AudioContext();
+                    }
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            // Cheerful High Sine Wave Chime (Correct Answer)
+            playCorrect() {
+                if (this.isMuted) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const now = this.ctx.currentTime;
+                const osc1 = this.ctx.createOscillator();
+                const osc2 = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                osc1.type = 'sine';
+                osc2.type = 'triangle';
+
+                // Musical fifth transition (C5 -> G5 -> C6)
+                osc1.frequency.setValueAtTime(523.25, now);
+                osc1.frequency.exponentialRampToValueAtTime(1046.50, now + 0.18);
+
+                osc2.frequency.setValueAtTime(659.25, now);
+                osc2.frequency.exponentialRampToValueAtTime(1318.51, now + 0.18);
+
+                gain.gain.setValueAtTime(0.25, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+
+                osc1.connect(gain);
+                osc2.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                osc1.start(now);
+                osc2.start(now);
+                osc1.stop(now + 0.35);
+                osc2.stop(now + 0.35);
+            }
+
+            // Low Sawtooth Tone (Wrong Answer)
+            playWrong() {
+                if (this.isMuted) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(220, now);
+                osc.frequency.linearRampToValueAtTime(110, now + 0.28);
+
+                gain.gain.setValueAtTime(0.3, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                osc.start(now);
+                osc.stop(now + 0.3);
+            }
+
+            // Joyful Harmonic Chord Arpeggio (Game Over Victory/Cheer)
+            playVictory() {
+                if (this.isMuted) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const notes = [523.25, 659.25, 783.99, 1046.50, 1318.51]; // C major chord arpeggio
+                notes.forEach((freq, idx) => {
+                    const now = this.ctx.currentTime + idx * 0.1;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now);
+
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+
+                    osc.start(now);
+                    osc.stop(now + 0.4);
+                });
+            }
+        }
+
+        const soundFX = new WebAudioSFX();
+
+        /* --- 2. Shape Vocabulary Definitions & Cute Drawing Functions --- */
+        const SHAPES_DATA = [
+            { id: 'circle', word: 'Circle', color: '#f87171', darkColor: '#dc2626' },
+            { id: 'oval', word: 'Oval', color: '#fb923c', darkColor: '#ea580c' },
+            { id: 'triangle', word: 'Triangle', color: '#facc15', darkColor: '#ca8a04' },
+            { id: 'rectangle', word: 'Rectangle', color: '#4ade80', darkColor: '#16a34a' },
+            { id: 'square', word: 'Square', color: '#38bdf8', darkColor: '#0284c7' },
+            { id: 'star', word: 'Star', color: '#a78bfa', darkColor: '#7c3aed' },
+            { id: 'heart', word: 'Heart', color: '#f43f5e', darkColor: '#be123c' }
+        ];
+
+        // Draw Cute Eyes & Smile Face on Shapes
+        function drawCuteFace(ctx, x, y, size) {
+            ctx.save();
+            ctx.fillStyle = '#1e293b';
+            
+            const eyeOffset = size * 0.22;
+            const eyeY = y - size * 0.08;
+            const eyeRadius = Math.max(3, size * 0.08);
+
+            // Left Eye
+            ctx.beginPath();
+            ctx.arc(x - eyeOffset, eyeY, eyeRadius, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Right Eye
+            ctx.beginPath();
+            ctx.arc(x + eyeOffset, eyeY, eyeRadius, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Eye reflection dots (white highlights)
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(x - eyeOffset - eyeRadius * 0.3, eyeY - eyeRadius * 0.3, eyeRadius * 0.35, 0, Math.PI * 2);
+            ctx.arc(x + eyeOffset - eyeRadius * 0.3, eyeY - eyeRadius * 0.3, eyeRadius * 0.35, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Rosy Pink Cheeks
+            ctx.fillStyle = 'rgba(251, 113, 133, 0.5)';
+            ctx.beginPath();
+            ctx.arc(x - eyeOffset - 4, eyeY + size * 0.12, size * 0.09, 0, Math.PI * 2);
+            ctx.arc(x + eyeOffset + 4, eyeY + size * 0.12, size * 0.09, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Happy Smiling Mouth (Arc)
+            ctx.beginPath();
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = Math.max(2.5, size * 0.06);
+            ctx.lineCap = 'round';
+            ctx.arc(x, eyeY + size * 0.05, size * 0.16, 0.1 * Math.PI, 0.9 * Math.PI, false);
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        // Render Pastel Shape with outline and soft shadow
+        function drawCuteShape(ctx, shapeId, x, y, size, scale = 1, alpha = 1) {
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.translate(x, y);
+            ctx.scale(scale, scale);
+
+            const shape = SHAPES_DATA.find(s => s.id === shapeId) || SHAPES_DATA[0];
+            const r = size / 2;
+
+            ctx.fillStyle = shape.color;
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 6;
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.15)';
+            ctx.shadowBlur = 12;
+            ctx.shadowOffsetY = 6;
+
+            ctx.beginPath();
+
+            switch (shapeId) {
+                case 'circle':
+                    ctx.arc(0, 0, r, 0, Math.PI * 2);
+                    break;
+                case 'oval':
+                    ctx.ellipse(0, 0, r, r * 0.65, 0, 0, Math.PI * 2);
+                    break;
+                case 'triangle':
+                    ctx.moveTo(0, -r * 1.1);
+                    ctx.lineTo(r * 1.05, r * 0.85);
+                    ctx.lineTo(-r * 1.05, r * 0.85);
+                    ctx.closePath();
+                    break;
+                case 'rectangle':
+                    ctx.roundRect(-r * 1.25, -r * 0.75, r * 2.5, r * 1.5, 16);
+                    break;
+                case 'square':
+                    ctx.roundRect(-r, -r, r * 2, r * 2, 20);
+                    break;
+                case 'star':
+                    for (let i = 0; i < 5; i++) {
+                        ctx.lineTo(Math.cos((18 + i * 72) / 180 * Math.PI) * r * 1.1,
+                                  -Math.sin((18 + i * 72) / 180 * Math.PI) * r * 1.1);
+                        ctx.lineTo(Math.cos((54 + i * 72) / 180 * Math.PI) * (r * 0.48),
+                                  -Math.sin((54 + i * 72) / 180 * Math.PI) * (r * 0.48));
+                    }
+                    ctx.closePath();
+                    break;
+                case 'heart':
+                    ctx.moveTo(0, r * 0.4);
+                    ctx.bezierCurveTo(0, -r * 0.8, -r * 1.3, -r * 0.8, -r * 0.9, 0);
+                    ctx.bezierCurveTo(-r * 0.5, r * 0.8, 0, r * 1.1, 0, r * 1.25);
+                    ctx.bezierCurveTo(0, r * 1.1, r * 0.5, r * 0.8, r * 0.9, 0);
+                    ctx.bezierCurveTo(r * 1.3, -r * 0.8, 0, -r * 0.8, 0, r * 0.4);
+                    break;
+            }
+
+            ctx.fill();
+            ctx.stroke();
+
+            // Draw cute facial features over the shape
+            drawCuteFace(ctx, 0, 0, size);
+
+            ctx.restore();
+        }
+
+        // Draw Gift Box in screen center
+        function drawGiftBox(ctx, x, y, size, wobbleAngle = 0, opacity = 1) {
+            ctx.save();
+            ctx.globalAlpha = opacity;
+            ctx.translate(x, y);
+            ctx.rotate(wobbleAngle);
+
+            const half = size / 2;
+
+            // Box Shadow
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.15)';
+            ctx.beginPath();
+            ctx.ellipse(0, half + 10, half * 0.9, 12, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Box Base (Pastel Pink / Magenta)
+            ctx.fillStyle = '#f43f5e';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.roundRect(-half, -half, size, size, 16);
+            ctx.fill();
+            ctx.stroke();
+
+            // Ribbon Stripes (Pastel Yellow)
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(-half, -size * 0.1, size, size * 0.2); // Horizontal ribbon
+            ctx.fillRect(-size * 0.1, -half, size * 0.2, size); // Vertical ribbon
+
+            // Box Lid
+            ctx.fillStyle = '#e11d48';
+            ctx.beginPath();
+            ctx.roundRect(-half - 6, -half - 8, size + 12, size * 0.3, 8);
+            ctx.fill();
+            ctx.stroke();
+
+            // Ribbon Bow Top
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.ellipse(-14, -half - 12, 14, 9, Math.PI / 4, 0, Math.PI * 2);
+            ctx.ellipse(14, -half - 12, 14, 9, -Math.PI / 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        /* --- 3. CPU-Optimized Particle Confetti Engine --- */
+        class ConfettiSystem {
+            constructor() {
+                this.particles = [];
+                this.active = false;
+            }
+
+            spawn(x, y, count = 45) {
+                const colors = ['#f87171', '#fb923c', '#facc15', '#4ade80', '#38bdf8', '#a78bfa', '#f43f5e'];
+                for (let i = 0; i < count; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = Math.random() * 8 + 3;
+                    this.particles.push({
+                        x: x,
+                        y: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed - 3,
+                        size: Math.random() * 8 + 6,
+                        color: colors[Math.floor(Math.random() * colors.length)],
+                        rotation: Math.random() * 360,
+                        vRot: (Math.random() - 0.5) * 10,
+                        alpha: 1,
+                        gravity: 0.25
+                    });
+                }
+                this.active = true;
+            }
+
+            // CRITICAL: Immediately returns false & stops render loop when zero particles remain!
+            updateAndDraw(ctx, canvasW, canvasH) {
+                if (!this.active || this.particles.length === 0) {
+                    this.active = false;
+                    return false; // Signals loop to pause confetti processing
+                }
+
+                ctx.save();
+                for (let i = this.particles.length - 1; i >= 0; i--) {
+                    const p = this.particles[i];
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.vy += p.gravity;
+                    p.rotation += p.vRot;
+                    p.alpha -= 0.018;
+
+                    // Remove faded or offscreen particles
+                    if (p.alpha <= 0 || p.y > canvasH + 20) {
+                        this.particles.splice(i, 1);
+                        continue;
+                    }
+
+                    ctx.globalAlpha = p.alpha;
+                    ctx.fillStyle = p.color;
+                    ctx.translate(p.x, p.y);
+                    ctx.rotate((p.rotation * Math.PI) / 180);
+                    ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+                    ctx.setTransform(1, 0, 0, 1, 0, 0); // Reset transform matrix
+                }
+                ctx.restore();
+
+                if (this.particles.length === 0) {
+                    this.active = false;
+                }
+                return this.active;
+            }
+        }
+
+        const confetti = new ConfettiSystem();
+
+        /* --- 4. Main Game State & Logic Manager --- */
+        let gameState = 'start'; // 'start', 'playing', 'gameover'
+        let score = 0;
+        let streak = 0;
+        let lives = 2; // Can answer wrong 2 times (3 total hearts)
+        let totalCorrect = 0;
+        let timerSeconds = 60;
+        let timerInterval = null;
+
+        let currentQuestion = null;
+        let currentOptions = [];
+        
+        // Animation States
+        let boxState = 'wobble'; // 'wobble', 'popping', 'done'
+        let boxTimer = 0;
+        let boxOpacity = 1;
+        let shapeYOffset = 0;
+        let shapeScale = 0.2;
+
+        // Hand Cursor & Hover Selection Logic
+        let handCursor = { x: -100, y: -100, isVisible: false };
+        let hoveredOptionIndex = -1;
+        let hoverTimer = 0;
+        const HOVER_THRESHOLD = 72; // ~1.2s at 60 FPS
+
+        // Canvas Setup
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const videoElement = document.getElementById('webcam');
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // Generate new shape question and distractors
+        function nextQuestion() {
+            // Pick random shape
+            currentQuestion = SHAPES_DATA[Math.floor(Math.random() * SHAPES_DATA.length)];
+            
+            // Filter 2 wrong distractors
+            let distractors = SHAPES_DATA.filter(s => s.id !== currentQuestion.id);
+            distractors = distractors.sort(() => 0.5 - Math.random()).slice(0, 2);
+
+            currentOptions = [currentQuestion, distractors[0], distractors[1]];
+            currentOptions.sort(() => 0.5 - Math.random()); // Shuffle 3 options
+
+            // Reset Animation Parameters
+            boxState = 'wobble';
+            boxTimer = 0;
+            boxOpacity = 1;
+            shapeYOffset = 0;
+            shapeScale = 0.2;
+
+            hoveredOptionIndex = -1;
+            hoverTimer = 0;
+
+            renderOptionCards();
+        }
+
+        // Render HTML Option Cards in the footer grid
+        function renderOptionCards() {
+            const grid = document.getElementById('options-grid');
+            grid.innerHTML = '';
+
+            currentOptions.forEach((opt, idx) => {
+                const card = document.createElement('button');
+                card.id = `opt-card-${idx}`;
+                card.className = `btn-cute glass-panel relative p-3 md:p-5 rounded-2xl md:rounded-3xl shadow-lg border-2 border-white/60 flex flex-col items-center justify-center transition-all duration-200 cursor-pointer text-slate-800 dark:text-white font-fredoka font-bold text-xl md:text-3xl hover:scale-105 active:scale-95`;
+                
+                card.innerHTML = `
+                    <div class="pointer-events-none flex flex-col items-center gap-0.5">
+                        <span class="tracking-wide">${opt.word}</span>
+                    </div>
+                    <!-- Hover Fill Progress Indicator Bar -->
+                    <div id="hover-progress-${idx}" class="absolute bottom-0 left-0 h-2 bg-emerald-400 rounded-b-2xl transition-all duration-75 w-0"></div>
+                `;
+
+                // Direct Touch / Click Listener Fallback
+                card.addEventListener('click', () => {
+                    if (gameState === 'playing' && boxState === 'done') {
+                        handleAnswerSelection(idx);
+                    }
+                });
+
+                grid.appendChild(card);
+            });
+        }
+
+        // Handle Answer Selection (via Hand Hover or Mouse Click)
+        function handleAnswerSelection(index) {
+            if (gameState !== 'playing' || boxState !== 'done') return;
+
+            const selectedOption = currentOptions[index];
+            const cardEl = document.getElementById(`opt-card-${index}`);
+
+            if (selectedOption.id === currentQuestion.id) {
+                // Correct Answer!
+                soundFX.playCorrect();
+                score += 10 + streak * 2;
+                streak++;
+                totalCorrect++;
+                
+                // Trigger Confetti Burst at Option Card position
+                if (cardEl) {
+                    const rect = cardEl.getBoundingClientRect();
+                    confetti.spawn(rect.left + rect.width / 2, rect.top + rect.height / 2, 40);
+                    
+                    // Highlight Green
+                    cardEl.classList.add('bg-emerald-400', 'text-white');
+                }
+
+                updateHUD();
+                setTimeout(nextQuestion, 700);
+
+            } else {
+                // Wrong Answer!
+                soundFX.playWrong();
+                streak = 0;
+                lives--;
+
+                if (cardEl) {
+                    cardEl.classList.add('bg-rose-500', 'text-white', 'animate-shake');
+                }
+
+                updateHUD();
+
+                if (lives < 0) {
+                    endGame(false); // Game Over (Lost lives)
+                } else {
+                    // Reset hover timer so student can try again
+                    hoverTimer = 0;
+                    hoveredOptionIndex = -1;
+                }
+            }
+        }
+
+        // Update HUD Displays (Score, Lives, Streak)
+        function updateHUD() {
+            document.getElementById('score-display').textContent = score;
+            document.getElementById('streak-display').textContent = `${streak}x Combo`;
+
+            const livesContainer = document.getElementById('lives-container');
+            livesContainer.innerHTML = '';
+            
+            // Total hearts = 3 (Initial lives 2 grace = 3 hearts)
+            for (let i = 0; i < 3; i++) {
+                const heart = document.createElement('i');
+                if (i <= lives) {
+                    heart.className = 'fa-solid fa-heart text-red-500 animate-pulse';
+                } else {
+                    heart.className = 'fa-regular fa-heart text-slate-300 dark:text-slate-600';
+                }
+                livesContainer.appendChild(heart);
+            }
+        }
+
+        // Start Game
+        function startGame() {
+            gameState = 'playing';
+            score = 0;
+            streak = 0;
+            lives = 2; // 2 grace mistakes = 3 total hearts
+            totalCorrect = 0;
+            timerSeconds = 60;
+
+            document.getElementById('start-overlay').classList.add('hidden');
+            document.getElementById('end-overlay').classList.add('hidden');
+            document.getElementById('end-overlay').classList.remove('flex');
+
+            updateHUD();
+
+            // Start 60-Second Countdown Timer
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                timerSeconds--;
+                document.getElementById('timer-display').textContent = `${timerSeconds}s`;
+
+                if (timerSeconds <= 0) {
+                    clearInterval(timerInterval);
+                    endGame(true); // Game Over (Time out)
+                }
+            }, 1000);
+
+            nextQuestion();
+        }
+
+        // End Game (Victory or Game Over)
+        function endGame(isTimeout = false) {
+            gameState = 'gameover';
+            clearInterval(timerInterval);
+
+            const endOverlay = document.getElementById('end-overlay');
+            const endIconBox = document.getElementById('end-icon-box');
+            const endTitle = document.getElementById('end-title');
+            const endSubtitle = document.getElementById('end-subtitle');
+            const endBadge = document.getElementById('end-badge');
+
+            endOverlay.classList.remove('hidden');
+            endOverlay.classList.add('flex');
+
+            document.getElementById('end-score').textContent = score;
+            document.getElementById('end-correct-count').textContent = `${totalCorrect} ข้อ`;
+
+            if (lives >= 0 && !isTimeout) {
+                // Victory / High Score
+                soundFX.playVictory();
+                endIconBox.className = 'w-20 h-20 rounded-full flex items-center justify-center text-4xl shadow-inner bg-amber-100 text-amber-500';
+                endIconBox.innerHTML = '<i class="fa-solid fa-trophy"></i>';
+                endTitle.textContent = 'ยอดเยี่ยมมาก! (GREAT JOB)';
+                endTitle.className = 'text-3xl md:text-4xl font-fredoka font-bold text-amber-500';
+                endSubtitle.textContent = 'คุณเรียนรู้รูปทรงภาษาอังกฤษได้อย่างดีเยี่ยม!';
+                endBadge.textContent = '🏆 ระดับ: Shape Expert (ป.4)';
+            } else {
+                // Game Over
+                soundFX.playWrong();
+                endIconBox.className = 'w-20 h-20 rounded-full flex items-center justify-center text-4xl shadow-inner bg-rose-100 text-rose-500';
+                endIconBox.innerHTML = '<i class="fa-solid fa-face-frown"></i>';
+                endTitle.textContent = 'พยายามอีกครั้งนะ! (GAME OVER)';
+                endTitle.className = 'text-3xl md:text-4xl font-fredoka font-bold text-rose-500';
+                endSubtitle.textContent = isTimeout ? 'หมดเวลา 60 วินาทีแล้วครับ!' : 'หัวใจหมดแล้ว ลองฝึกใหม่อีกครั้งนะ!';
+                endBadge.textContent = '⭐ ระดับ: Keep Practicing!';
+            }
+        }
+
+        /* --- 5. Main Canvas Rendering Loop --- */
+        function renderCanvas() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (gameState === 'playing') {
+                const centerX = canvas.width / 2;
+                const centerY = canvas.height * 0.38;
+                const boxSize = Math.min(130, canvas.width * 0.28);
+
+                // Gift Box Pop Animation Sequence
+                if (boxState === 'wobble') {
+                    boxTimer++;
+                    const wobbleAngle = Math.sin(boxTimer * 0.4) * 0.12;
+                    drawGiftBox(ctx, centerX, centerY, boxSize, wobbleAngle, 1);
+
+                    if (boxTimer > 20) {
+                        boxState = 'popping';
+                        boxTimer = 0;
+                    }
+                } else if (boxState === 'popping') {
+                    boxTimer++;
+                    boxOpacity = Math.max(0, 1 - boxTimer * 0.08);
+                    shapeScale = Math.min(1, 0.2 + boxTimer * 0.08);
+                    shapeYOffset = -boxTimer * 4;
+
+                    // Draw Fading Box
+                    if (boxOpacity > 0) {
+                        drawGiftBox(ctx, centerX, centerY, boxSize, 0, boxOpacity);
+                    }
+
+                    // Draw Emerging Cute Shape
+                    if (currentQuestion) {
+                        drawCuteShape(ctx, currentQuestion.id, centerX, centerY + shapeYOffset, 120, shapeScale, 1);
+                    }
+
+                    if (boxTimer >= 15) {
+                        boxState = 'done';
+                    }
+                } else if (boxState === 'done') {
+                    // Floating Shape Idle Animation
+                    const floatY = Math.sin(Date.now() * 0.003) * 8;
+                    if (currentQuestion) {
+                        drawCuteShape(ctx, currentQuestion.id, centerX, centerY - 60 + floatY, 130, 1, 1);
+                    }
+                }
+
+                // Hand Hover Selection Collision Check
+                if (boxState === 'done' && handCursor.isVisible) {
+                    let currentlyHoveringIndex = -1;
+
+                    currentOptions.forEach((opt, idx) => {
+                        const cardEl = document.getElementById(`opt-card-${idx}`);
+                        if (cardEl) {
+                            const rect = cardEl.getBoundingClientRect();
+                            if (handCursor.x >= rect.left && handCursor.x <= rect.right &&
+                                handCursor.y >= rect.top && handCursor.y <= rect.bottom) {
+                                currentlyHoveringIndex = idx;
+                            }
+                        }
+                    });
+
+                    if (currentlyHoveringIndex !== -1) {
+                        if (hoveredOptionIndex === currentlyHoveringIndex) {
+                            hoverTimer++;
+                            const progressPercent = Math.min(100, (hoverTimer / HOVER_THRESHOLD) * 100);
+                            
+                            const progressBar = document.getElementById(`hover-progress-${currentlyHoveringIndex}`);
+                            if (progressBar) {
+                                progressBar.style.width = `${progressPercent}%`;
+                            }
+
+                            if (hoverTimer >= HOVER_THRESHOLD) {
+                                handleAnswerSelection(currentlyHoveringIndex);
+                                hoverTimer = 0;
+                                hoveredOptionIndex = -1;
+                            }
+                        } else {
+                            // Reset previous bar
+                            if (hoveredOptionIndex !== -1) {
+                                const prevBar = document.getElementById(`hover-progress-${hoveredOptionIndex}`);
+                                if (prevBar) prevBar.style.width = '0%';
+                            }
+                            hoveredOptionIndex = currentlyHoveringIndex;
+                            hoverTimer = 0;
+                        }
+                    } else {
+                        if (hoveredOptionIndex !== -1) {
+                            const prevBar = document.getElementById(`hover-progress-${hoveredOptionIndex}`);
+                            if (prevBar) prevBar.style.width = '0%';
+                        }
+                        hoveredOptionIndex = -1;
+                        hoverTimer = 0;
+                    }
+                }
+
+                // Draw Glowing Hand Cursor Indicator
+                if (handCursor.isVisible) {
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.arc(handCursor.x, handCursor.y, 18, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(56, 189, 248, 0.4)'; // Pastel Blue Glow
+                    ctx.fill();
+                    ctx.lineWidth = 3;
+                    ctx.strokeStyle = '#38bdf8';
+                    ctx.stroke();
+
+                    // Inner Dot
+                    ctx.beginPath();
+                    ctx.arc(handCursor.x, handCursor.y, 6, 0, Math.PI * 2);
+                    ctx.fillStyle = '#0284c7';
+                    ctx.fill();
+                    ctx.restore();
+                }
+            }
+
+            // Confetti Particle System (Pauses render loop when inactive)
+            confetti.updateAndDraw(ctx, canvas.width, canvas.height);
+
+            requestAnimationFrame(renderCanvas);
+        }
+
+        // Start Canvas Render Loop
+        requestAnimationFrame(renderCanvas);
+
+        /* --- 6. MediaPipe Hand Tracking Setup --- */
+        function onHandResults(results) {
+            const cameraStatus = document.getElementById('camera-status');
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                if (cameraStatus) {
+                    cameraStatus.innerHTML = '<i class="fa-solid fa-circle-check text-emerald-500"></i> <span class="text-emerald-600 font-bold">ตรวจพบมือเรียบร้อยแล้ว (Hand Active)</span>';
+                }
+
+                handCursor.isVisible = true;
+                const landmarks = results.multiHandLandmarks[0];
+                const indexTip = landmarks[8]; // Index finger tip
+
+                // Mirror X coordinate to match flipped webcam
+                const targetX = (1 - indexTip.x) * canvas.width;
+                const targetY = indexTip.y * canvas.height;
+
+                // Smooth cursor dampening filter
+                if (handCursor.x === -100) {
+                    handCursor.x = targetX;
+                    handCursor.y = targetY;
+                } else {
+                    handCursor.x += (targetX - handCursor.x) * 0.45;
+                    handCursor.y += (targetY - handCursor.y) * 0.45;
+                }
+            } else {
+                handCursor.isVisible = false;
+                if (cameraStatus && gameState === 'start') {
+                    cameraStatus.innerHTML = '<i class="fa-solid fa-hand text-amber-500"></i> <span>ยกมือหน้ากล้องเพื่อเลื่อนตัวชี้ (หรือใช้สัมผัส)</span>';
+                }
+            }
+        }
+
+        // Initialize MediaPipe Hands Detector
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.6
+        });
+
+        hands.onResults(onHandResults);
+
+        // Camera Feed Initialization
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({ image: videoElement });
+            },
+            width: 640,
+            height: 480
+        });
+
+        camera.start().catch(err => {
+            console.warn("Camera access denied or unavailable:", err);
+            const cameraStatus = document.getElementById('camera-status');
+            if (cameraStatus) {
+                cameraStatus.innerHTML = '<i class="fa-solid fa-mouse text-sky-500"></i> <span class="text-sky-600 font-bold">โหมดสัมผัส/เมาส์ (Touch/Mouse Mode)</span>';
+            }
+        });
+
+        /* --- 7. UI Controls & Event Listeners --- */
+        document.getElementById('btn-start-game').addEventListener('click', () => {
+            soundFX.init();
+            startGame();
+        });
+
+        document.getElementById('btn-restart-game').addEventListener('click', () => {
+            soundFX.init();
+            startGame();
+        });
+
+        // Audio Mute Toggle
+        const soundBtn = document.getElementById('btn-sound');
+        soundBtn.addEventListener('click', () => {
+            soundFX.isMuted = !soundFX.isMuted;
+            soundBtn.innerHTML = soundFX.isMuted ? 
+                '<i class="fa-solid fa-volume-xmark text-rose-500"></i>' : 
+                '<i class="fa-solid fa-volume-high"></i>';
+        });
+
+        // Dark Mode Toggle
+        const darkBtn = document.getElementById('btn-dark');
+        darkBtn.addEventListener('click', () => {
+            document.documentElement.classList.toggle('dark');
+            const isDark = document.documentElement.classList.contains('dark');
+            darkBtn.innerHTML = isDark ? 
+                '<i class="fa-solid fa-sun text-amber-400"></i>' : 
+                '<i class="fa-solid fa-moon"></i>';
+        });
+
+        // Touch / Mouse Move Event Fallback for Hand Cursor
+        window.addEventListener('mousemove', (e) => {
+            if (!handCursor.isVisible && gameState === 'playing') {
+                handCursor.x = e.clientX;
+                handCursor.y = e.clientY;
+            }
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            if (!handCursor.isVisible && gameState === 'playing' && e.touches.length > 0) {
+                handCursor.x = e.touches[0].clientX;
+                handCursor.y = e.touches[0].clientY;
+            }
+        }, { passive: true });
+
+    </script>
+</body>
+</html>
